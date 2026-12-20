@@ -6,7 +6,7 @@ import random
 import uuid
 
 # --- НАСТРОЙКИ ---
-TOKEN = '8671235709:AAHmw_ocfyop75BPScNf725rq5x0O9lb1Zw'
+TOKEN = os.environ["BOT_TOKEN"]
 BOYFRIEND_ID = 5205926300  # Впиши сюда свой Telegram ID (без кавычек)
 
 bot = telebot.TeleBot(TOKEN)
@@ -369,6 +369,36 @@ def callback_inline(call):
 
     bot.answer_callback_query(call.id)
 
-if __name__ == '__main__':
-    print("Бот с фото-вишлистом запущен! 💖📸")
-    bot.infinity_polling()
+if __name__ == "__main__":
+    if os.environ.get("RENDER_EXTERNAL_URL"):
+        import hashlib
+        import hmac
+        from http.server import BaseHTTPRequestHandler, HTTPServer
+        secret = hashlib.sha256(TOKEN.encode()).hexdigest()
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b"OK")
+            def do_POST(self):
+                if self.path != "/telegram" or not hmac.compare_digest(self.headers.get("X-Telegram-Bot-Api-Secret-Token", ""), secret):
+                    self.send_error(403)
+                    return
+                length = int(self.headers.get("Content-Length", "0"))
+                if length <= 0 or length > 1048576:
+                    self.send_error(400)
+                    return
+                try:
+                    update = telebot.types.Update.de_json(self.rfile.read(length).decode("utf-8"))
+                    bot.process_new_updates([update])
+                except Exception:
+                    self.send_error(500)
+                    return
+                self.send_response(200)
+                self.end_headers()
+        server = HTTPServer(("0.0.0.0", int(os.environ.get("PORT", "10000"))), Handler)
+        bot.set_webhook(url=os.environ["RENDER_EXTERNAL_URL"].rstrip("/") + "/telegram", secret_token=secret)
+        server.serve_forever()
+    else:
+        bot.remove_webhook()
+        bot.infinity_polling()
